@@ -12,6 +12,7 @@ caller with the stage reached and its evidence.
 
 from __future__ import annotations
 
+import json
 import math
 import threading
 import time
@@ -669,6 +670,12 @@ class EyeInHandSkill(rSkillBase):
     #: arm links whose position is checked against what the cameras measured (the elbow and forearm sweep too)
     ARM_LINKS = ("Link4", "Link5", "Link6", "Link7")
 
+    def _log_fk(self, sent: dict, latency_s: float, timed_out: bool) -> None:
+        # diagnostic only (2026-11-12, research repo branch diag/fk-logging): every /compute_fk call of the operation,
+        # appended to its evidence folder; nothing reads it back
+        with (self.evidence_dir / "fk_calls.jsonl").open("a") as f:
+            f.write(json.dumps({**sent, "latency_s": round(latency_s, 4), "timed_out": timed_out}) + "\n")
+
     def fk(self, q, links: tuple[str, ...] = ()) -> np.ndarray:
         """The TCP pose (4x4, chassis_base_link) of an arm configuration (MoveIt FK on the robot's own model); with
         `links`, also their positions, appended as rows of a second return value."""
@@ -684,10 +691,14 @@ class EyeInHandSkill(rSkillBase):
         req.robot_state.joint_state.position = [float(v) for v in q]
         fut = self._fk_client.call_async(req)
         t = time.monotonic()
+        sent = {"t_sim": round(self._clock(), 3), "t_op": round(self._clock() - self.t0, 3), "wall": round(time.time(), 3),
+                "stage": self._evidence.get("stage")}
         while not fut.done():
             if time.monotonic() - t > 5.0:  # every service call ends, or the stage does: a wedged planner is a failure
+                self._log_fk(sent, time.monotonic() - t, True)
                 raise StageFailure(self._evidence.get("stage", "?"), "the arm's forward kinematics service did not answer")
             self._sleep(0.005)
+        self._log_fk(sent, time.monotonic() - t, False)
         res = fut.result()
         by_name = dict(zip(res.fk_link_names, res.pose_stamped))
         ps = by_name[TCP_FRAME_ID].pose

@@ -21,7 +21,10 @@ Failures return the stage reached and its evidence. Nothing here chooses another
 
 from __future__ import annotations
 
+import json
 import math
+import os
+import time
 
 import cv2
 import numpy as np
@@ -182,6 +185,10 @@ class PressRskill(EyeInHandSkill):
 
     def press_it(self) -> None:
         g = self.goal
+        # diagnostic only (2026-11-12, branch diag/fk-logging): the host's load when the press starts (/proc/loadavg is
+        # the host's, not the container's); the run's own sampler records how many simulations were running
+        (self.evidence_dir / "press_start.json").write_text(json.dumps(
+            {"t_sim": round(self._clock(), 3), "wall": round(time.time(), 3), "loadavg": os.getloadavg()}))
         self.stage("locate")
         self.face_the_work_zone()  # whatever posture the arm was left in, look where the rover docked first
         X, n, _ = self.measure("start")
